@@ -6,7 +6,7 @@
 	<!-- LOG DIRECTORY -->
 	<!-- ================================================== -->
 
-	<property name="LOG_DIR" value="C:/logs/order_service" />
+	<property name="LOG_DIR" value="${LOG_DIR:-C:/logs/order_service}" />
 
 	<!-- ================================================== -->
 	<!-- COMMON LOG FORMAT -->

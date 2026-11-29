@@ -11,6 +11,11 @@
 	<packaging>jar</packaging>
 	<name>Notification Service</name>
 
+	<properties>
+		<jib.skip>false</jib.skip>
+		<jib.container.port>8084</jib.container.port>
+	</properties>
+
 	<dependencies>
 
 		<dependency>

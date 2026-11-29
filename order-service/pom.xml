@@ -10,6 +10,11 @@
 	<artifactId>order-service</artifactId>
 	<name>Order Service</name>
 
+	<properties>
+		<jib.skip>false</jib.skip>
+		<jib.container.port>8081</jib.container.port>
+	</properties>
+
 	<dependencies>
 
 		<!-- REST APIs -->

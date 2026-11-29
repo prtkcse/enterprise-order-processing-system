@@ -34,6 +34,14 @@
 
 		<maven.compiler.release>21</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+
+		<!-- Jib Configuration -->
+		<jib.version>3.5.2</jib.version>
+		<!--jib.image.tag>local</jib.image.tag-->
+		<jib.image.tag>2.0.2</jib.image.tag>
+		<jib.container.port>none</jib.container.port>
+		<jib.skip>true</jib.skip>
+
 	</properties>
 
 
@@ -93,6 +101,62 @@
 						<release>${maven.compiler.release}</release>
 						<parameters>true</parameters>
 					</configuration>
+				</plugin>
+
+				<plugin>
+					<groupId>com.google.cloud.tools</groupId>
+					<artifactId>jib-maven-plugin</artifactId>
+					<version>${jib.version}</version>
+
+					<configuration>
+
+						<!-- Base Java runtime image -->
+						<from>
+							<image>eclipse-temurin:21-jre</image>
+						</from>
+
+						<!-- Image destination -->
+						<to>
+							<!--image>eop/${project.artifactId}:${jib.image.tag}</image-->
+							<image>${env.AWS_ECR_REGISTRY}/enterprise-order-processing/${project.artifactId}:${jib.image.tag}</image>							
+						</to>
+
+						<!-- Container runtime configuration -->
+						<container>
+
+							<!-- JVM configuration -->
+							<jvmFlags>
+								<jvmFlag>-XX:InitialRAMPercentage=25.0</jvmFlag>
+								<jvmFlag>-XX:MaxRAMPercentage=75.0</jvmFlag>
+								<jvmFlag>-XX:+ExitOnOutOfMemoryError</jvmFlag>
+								<jvmFlag>-Dfile.encoding=UTF-8</jvmFlag>
+							</jvmFlags>
+
+							<!-- Run container as a non-root user -->
+							<user>10001</user>
+
+							<!-- Reproducible image creation -->
+							<creationTime>EPOCH</creationTime>
+
+							<!-- Image metadata -->
+							<labels>
+								<maintainer>Enterprise Order Processing Platform</maintainer>
+								<application>Enterprise Order Processing Platform</application>
+								<framework>Spring Boot</framework>
+								<containerized-by>Google Jib</containerized-by>
+							</labels>
+							
+							<ports>
+								<port>${jib.container.port}</port>
+							</ports>
+
+						</container>
+
+						<!-- Skip containerization when jib.skip=true -->
+						<skip>${jib.skip}</skip>						
+
+					</configuration>
+
 				</plugin>
 
 			</plugins>

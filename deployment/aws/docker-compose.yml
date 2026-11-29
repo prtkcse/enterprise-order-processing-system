@@ -1,0 +1,302 @@
+name: eops
+
+services:
+
+  # --------------------------------------------------
+  # MYSQL
+  # --------------------------------------------------
+  mysql:
+    image: mysql:8.0
+    container_name: eops-mysql
+    restart: unless-stopped
+
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+
+    networks:
+      - eops-network
+
+    healthcheck:
+      test:
+        - CMD
+        - mysqladmin
+        - ping
+        - -h
+        - localhost
+        - -uroot
+        - -p${MYSQL_ROOT_PASSWORD}
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  # --------------------------------------------------
+  # KAFKA - SINGLE NODE KRAFT
+  # --------------------------------------------------
+  kafka:
+    image: apache/kafka:4.1.0
+    container_name: eops-kafka
+    restart: unless-stopped
+
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+
+    networks:
+      - eops-network
+
+    healthcheck:
+      test:
+        - CMD
+        - /opt/kafka/bin/kafka-broker-api-versions.sh
+        - --bootstrap-server
+        - localhost:9092
+      interval: 15s
+      timeout: 10s
+      retries: 15
+
+  # --------------------------------------------------
+  # EUREKA DISCOVERY SERVER
+  # --------------------------------------------------
+  discovery-server:
+    image: ${ECR_REGISTRY}/enterprise-order-processing/discovery-server:${IMAGE_TAG}
+    container_name: discovery-server
+    restart: unless-stopped
+
+    environment:
+      SPRING_PROFILES_ACTIVE: aws
+
+    ports:
+      - "8761:8761"
+
+    networks:
+      - eops-network
+
+  # --------------------------------------------------
+  # ORDER SERVICE
+  # --------------------------------------------------
+  order-service:
+    image: ${ECR_REGISTRY}/enterprise-order-processing/order-service:${IMAGE_TAG}
+    container_name: order-service
+    restart: unless-stopped
+
+    environment:
+      SPRING_PROFILES_ACTIVE: aws
+      AWS_DB_USERNAME: ${AWS_DB_USERNAME}
+      AWS_DB_PASSWORD: ${AWS_DB_PASSWORD}
+      LOG_DIR: /app/logs
+
+    depends_on:
+      mysql:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      discovery-server:
+        condition: service_started
+    
+    volumes:
+      - /opt/eops/logs/order-service:/app/logs
+
+    networks:
+      - eops-network
+
+  # --------------------------------------------------
+  # INVENTORY SERVICE
+  # --------------------------------------------------
+  inventory-service:
+    image: ${ECR_REGISTRY}/enterprise-order-processing/inventory-service:${IMAGE_TAG}
+    container_name: inventory-service
+    restart: unless-stopped
+
+    environment:
+      SPRING_PROFILES_ACTIVE: aws
+      AWS_DB_USERNAME: ${AWS_DB_USERNAME}
+      AWS_DB_PASSWORD: ${AWS_DB_PASSWORD}
+      LOG_DIR: /app/logs
+
+    depends_on:
+      mysql:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      discovery-server:
+        condition: service_started
+    
+    volumes:
+      - /opt/eops/logs/inventory-service:/app/logs
+
+    networks:
+      - eops-network
+
+  # --------------------------------------------------
+  # PAYMENT SERVICE
+  # --------------------------------------------------
+  payment-service:
+    image: ${ECR_REGISTRY}/enterprise-order-processing/payment-service:${IMAGE_TAG}
+    container_name: payment-service
+    restart: unless-stopped
+
+    environment:
+      SPRING_PROFILES_ACTIVE: aws
+      AWS_DB_USERNAME: ${AWS_DB_USERNAME}
+      AWS_DB_PASSWORD: ${AWS_DB_PASSWORD}
+      LOG_DIR: /app/logs
+
+    depends_on:
+      mysql:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      discovery-server:
+        condition: service_started
+    
+    volumes:
+      - /opt/eops/logs/payment-service:/app/logs
+
+    networks:
+      - eops-network
+
+  # --------------------------------------------------
+  # NOTIFICATION SERVICE
+  # --------------------------------------------------
+  notification-service:
+    image: ${ECR_REGISTRY}/enterprise-order-processing/notification-service:${IMAGE_TAG}
+    container_name: notification-service
+    restart: unless-stopped
+
+    environment:
+      SPRING_PROFILES_ACTIVE: aws
+      AWS_DB_USERNAME: ${AWS_DB_USERNAME}
+      AWS_DB_PASSWORD: ${AWS_DB_PASSWORD}
+      LOG_DIR: /app/logs
+
+    depends_on:
+      mysql:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      discovery-server:
+        condition: service_started
+    
+    volumes:
+      - /opt/eops/logs/notification-service:/app/logs
+
+    networks:
+      - eops-network
+
+  # --------------------------------------------------
+  # API GATEWAY
+  # --------------------------------------------------
+  api-gateway:
+    image: ${ECR_REGISTRY}/enterprise-order-processing/api-gateway:${IMAGE_TAG}
+    container_name: api-gateway
+    restart: unless-stopped
+
+    environment:
+      SPRING_PROFILES_ACTIVE: aws
+
+    depends_on:
+      discovery-server:
+        condition: service_started
+      order-service:
+        condition: service_started
+      inventory-service:
+        condition: service_started
+      payment-service:
+        condition: service_started
+      notification-service:
+        condition: service_started
+
+    ports:
+      - "8080:8080"
+
+    networks:
+      - eops-network
+
+  # --------------------------------------------------
+  # PROMETHEUS
+  # --------------------------------------------------
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: eops-prometheus
+    restart: unless-stopped
+
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=7d"
+
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+    ports:
+      - "9090:9090"
+
+    networks:
+      - eops-network
+
+  # --------------------------------------------------
+  # GRAFANA
+  # --------------------------------------------------
+  grafana:
+    image: grafana/grafana:latest
+    container_name: eops-grafana
+    restart: unless-stopped
+
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+
+    volumes:
+      - grafana-data:/var/lib/grafana
+
+    ports:
+      - "3000:3000"
+
+    depends_on:
+      - prometheus
+
+    networks:
+      - eops-network
+
+# ----------------------------------------------------
+# PERSISTENT VOLUMES
+# ----------------------------------------------------
+volumes:
+  mysql-data:
+  kafka-data:
+  prometheus-data:
+  grafana-data:
+
+# ----------------------------------------------------
+# SHARED NETWORK
+# ----------------------------------------------------
+networks:
+  eops-network:
+    name: eops-network
+    driver: bridge

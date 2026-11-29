@@ -9,6 +9,12 @@
 	</parent>
 	<artifactId>discovery-server</artifactId>
 	<name>Discovery Server</name>
+
+	<properties>
+		<jib.skip>false</jib.skip>
+		<jib.container.port>8761</jib.container.port>
+	</properties>
+
 	<dependencies>
 
 		<dependency>

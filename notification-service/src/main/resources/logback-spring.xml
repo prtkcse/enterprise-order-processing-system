@@ -6,7 +6,7 @@
 	<!-- LOG DIRECTORY -->
 	<!-- ================================================== -->
 
-	<property name="LOG_DIR" value="C:/logs/notification_service" />
+	<property name="LOG_DIR" value="${LOG_DIR:-C:/logs/notification_service}" />
 
 	<!-- ================================================== -->
 	<!-- COMMON LOG FORMAT -->

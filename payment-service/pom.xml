@@ -9,6 +9,11 @@
 	</parent>
 	<artifactId>payment-service</artifactId>
 
+	<properties>
+		<jib.skip>false</jib.skip>
+		<jib.container.port>8083</jib.container.port>
+	</properties>
+
 	<dependencies>
 
 		<!-- REST API -->

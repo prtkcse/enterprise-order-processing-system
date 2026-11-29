@@ -10,6 +10,11 @@
 	<artifactId>api-gateway</artifactId>
 	<name>API Gateway</name>
 
+	<properties>
+		<jib.skip>false</jib.skip>
+		<jib.container.port>8080</jib.container.port>
+	</properties>
+
 	<dependencies>
 
 		<!-- Reactive API Gateway -->
