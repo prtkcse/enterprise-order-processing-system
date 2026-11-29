@@ -1,0 +1,39 @@
+Steps to build and push the container images of microservices to the AWS ECR from the local (bash or powershell) :
+
+1) Set the environment variables using the below commands :
+ 
+$env:AWS_ACCOUNT_ID = "YOUR_AWS_ACCOUNT_ID"
+$env:AWS_REGION = "YOUR_AWS_REGION_ID"
+$env:AWS_ECR_REGISTRY = "$($env:AWS_ACCOUNT_ID).dkr.ecr.$($env:AWS_REGION).amazonaws.com"
+
+
+2) Authenticate to the AWS ECR with the below command :
+
+aws ecr get-login-password --region $env:AWS_REGION | docker login --username AWS --password-stdin $env:AWS_ECR_REGISTRY
+
+
+3) Go to the project root directory and execute below maven job to compile the microservices and push the containers to AWS ECR :
+
+mvn clean compile jib:build
+
+
+Steps to send files from the local to the AWS EC2 instance :
+
+scp -i {YOUR_LOCAL_PATH}\enterprise-order-processing-system\deployment\aws\key\eops.pem deployment\aws\docker-compose.yml ec2-user@YOUR_EC2_PUBLIC_IP:/opt/eops/aws/
+
+scp -i {YOUR_LOCAL_PATH}\enterprise-order-processing-system\deployment\aws\key\eops.pem deployment\aws\.env ec2-user@YOUR_EC2_PUBLIC_IP:/opt/eops/aws/
+
+scp -i {YOUR_LOCAL_PATH}\enterprise-order-processing-system\deployment\aws\key\eops.pem deployment\aws\mysql\init.sql ec2-user@YOUR_EC2_PUBLIC_IP:/opt/eops/aws/mysql/
+
+scp -i {YOUR_LOCAL_PATH}\enterprise-order-processing-system\deployment\aws\key\eops.pem deployment\aws\prometheus\prometheus.yml ec2-user@YOUR_EC2_PUBLIC_IP:/opt/eops/aws/prometheus/
+
+cd /opt/eops/aws
+
+chmod 600 .env
+
+
+Steps to start the microservices containers from the EC2 instance :
+
+docker compose pull
+
+docker compose up -d

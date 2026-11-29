@@ -1,0 +1,350 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Learning deployment foundation for Enterprise Order Processing System:
+  one Docker EC2 instance in a public subnet, a reserved private subnet,
+  ECR repositories, and an EC2 instance role for pulling images.
+  No NAT Gateway, load balancer, Auto Scaling, RDS, MSK, ECS, or EKS.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: eops
+    AllowedPattern: '^[a-zA-Z0-9-]+$'
+    Description: Short prefix used for resource names.
+
+  VpcCidr:
+    Type: String
+    Default: 10.0.0.0/16
+  PublicSubnetCidr:
+    Type: String
+    Default: 10.0.1.0/24
+  PrivateSubnetCidr:
+    Type: String
+    Default: 10.0.2.0/24
+
+  KeyPairName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Description: Existing EC2 key pair name for SSH access.
+
+  AllowedSshCidr:
+    Type: String
+    Description: Your public IPv4 CIDR, for example 203.0.113.10/32.
+    AllowedPattern: '^([0-9]{1,3}\.){3}[0-9]{1,3}/32$'
+
+  AllowedAppCidr:
+    Type: String
+    Default: 0.0.0.0/0
+    Description: Source CIDR for port 8080. Prefer your own IP /32 initially.
+
+  AllowedMonitoringCidr:
+    Type: String
+    Description: Your public IPv4 CIDR /32 for Grafana, Prometheus and optional Eureka.
+
+  InstanceType:
+    Type: String
+    Default: t3.small
+    AllowedValues:
+      - t3.small
+      - t3.medium
+      - t3.large
+      - t3.xlarge
+      - t3a.medium
+      - t3a.large
+      - t3a.xlarge
+    Description: Choose based on workload and current regional pricing. 2 GiB instances are not recommended.
+
+  RootVolumeSize:
+    Type: Number
+    Default: 40
+    MinValue: 30
+    MaxValue: 200
+
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+
+Resources:
+  EopsVpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCidr
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-vpc'
+
+  EopsInternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-igw'
+
+  AttachInternetGateway:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref EopsVpc
+      InternetGatewayId: !Ref EopsInternetGateway
+
+  EopsPublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref EopsVpc
+      CidrBlock: !Ref PublicSubnetCidr
+      MapPublicIpOnLaunch: true
+      AvailabilityZone: !Select [0, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-public-subnet-a'
+
+  EopsPrivateSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref EopsVpc
+      CidrBlock: !Ref PrivateSubnetCidr
+      MapPublicIpOnLaunch: false
+      AvailabilityZone: !Select [1, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-private-subnet-b'
+
+  EopsPublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref EopsVpc
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-public-rt'
+
+  EopsPublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: AttachInternetGateway
+    Properties:
+      RouteTableId: !Ref EopsPublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref EopsInternetGateway
+
+  EopsPublicSubnetRouteAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref EopsPublicRouteTable
+      SubnetId: !Ref EopsPublicSubnet
+
+  EopsPrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref EopsVpc
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-private-rt'
+
+  EopsPrivateSubnetRouteAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref EopsPrivateRouteTable
+      SubnetId: !Ref EopsPrivateSubnet
+
+  EopsSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Restricted access to the EOPS single EC2 host
+      VpcId: !Ref EopsVpc
+      SecurityGroupIngress:
+        - Description: SSH from administrator IP
+          IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref AllowedSshCidr
+        - Description: API Gateway (restrict to administrator IP for initial setup)
+          IpProtocol: tcp
+          FromPort: 8080
+          ToPort: 8080
+          CidrIp: !Ref AllowedAppCidr
+        - Description: Grafana
+          IpProtocol: tcp
+          FromPort: 3000
+          ToPort: 3000
+          CidrIp: !Ref AllowedMonitoringCidr
+        - Description: Prometheus - consider SSH tunnel instead
+          IpProtocol: tcp
+          FromPort: 9090
+          ToPort: 9090
+          CidrIp: !Ref AllowedMonitoringCidr
+        - Description: Eureka dashboard - optional
+          IpProtocol: tcp
+          FromPort: 8761
+          ToPort: 8761
+          CidrIp: !Ref AllowedMonitoringCidr
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-ec2-sg'
+
+  EopsEc2Role:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${ProjectName}-ec2-ecr-pull-role-${AWS::Region}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-ec2-ecr-pull-role'
+
+  EopsInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref EopsEc2Role
+
+  DiscoveryServerRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: enterprise-order-processing/discovery-server
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: true
+
+  ApiGatewayRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: enterprise-order-processing/api-gateway
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: true
+
+  OrderServiceRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: enterprise-order-processing/order-service
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: true
+
+  InventoryServiceRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: enterprise-order-processing/inventory-service
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: true
+
+  PaymentServiceRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: enterprise-order-processing/payment-service
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: true
+
+  NotificationServiceRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: enterprise-order-processing/notification-service
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: true
+
+  EopsEc2Instance:
+    Type: AWS::EC2::Instance
+    DependsOn:
+      - AttachInternetGateway
+      - EopsPublicDefaultRoute
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: !Ref InstanceType
+      KeyName: !Ref KeyPairName
+      IamInstanceProfile: !Ref EopsInstanceProfile
+      SubnetId: !Ref EopsPublicSubnet
+      SecurityGroupIds:
+        - !GetAtt EopsSecurityGroup.GroupId
+      MetadataOptions:
+        HttpTokens: required
+        HttpEndpoint: enabled
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: !Ref RootVolumeSize
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euxo pipefail
+          dnf update -y
+          dnf install -y docker awscli
+          systemctl enable docker
+          systemctl start docker
+          usermod -aG docker ec2-user
+          sudo mkdir -p /usr/local/lib/docker/cli-plugins
+          sudo curl -SL https://github.com/docker/compose/releases/latest/download/docker-compose-linux-x86_64 -o /usr/local/lib/docker/cli-plugins/docker-compose
+          sudo chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+          mkdir -p /opt/eops/aws
+          chown -R ec2-user:ec2-user /opt/eops
+          docker --version
+          aws --version
+          sudo mkdir -p /opt/eops/logs/discovery-server
+          sudo mkdir -p /opt/eops/logs/api-gateway
+          sudo mkdir -p /opt/eops/logs/order-service
+          sudo mkdir -p /opt/eops/logs/inventory-service
+          sudo mkdir -p /opt/eops/logs/payment-service
+          sudo mkdir -p /opt/eops/logs/notification-service
+          sudo chown -R 10001:10001 /opt/eops/logs
+          sudo chmod -R 755 /opt/eops/logs
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-docker-host'
+
+Outputs:
+  VpcId:
+    Description: Created VPC ID
+    Value: !Ref EopsVpc
+  PublicSubnetId:
+    Description: Public subnet ID hosting EC2
+    Value: !Ref EopsPublicSubnet
+  PrivateSubnetId:
+    Description: Reserved private subnet ID
+    Value: !Ref EopsPrivateSubnet
+  SecurityGroupId:
+    Description: EC2 security group ID
+    Value: !GetAtt EopsSecurityGroup.GroupId
+  InstanceId:
+    Description: EC2 instance ID
+    Value: !Ref EopsEc2Instance
+  InstancePublicIp:
+    Description: EC2 public IPv4 address
+    Value: !GetAtt EopsEc2Instance.PublicIp
+  InstancePublicDns:
+    Description: EC2 public DNS name
+    Value: !GetAtt EopsEc2Instance.PublicDnsName
+  EcrRegistry:
+    Description: ECR registry for this account and region
+    Value: !Sub '${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com'
+  DiscoveryServerRepositoryUri:
+    Value: !GetAtt DiscoveryServerRepository.RepositoryUri
+  ApiGatewayRepositoryUri:
+    Value: !GetAtt ApiGatewayRepository.RepositoryUri
+  OrderServiceRepositoryUri:
+    Value: !GetAtt OrderServiceRepository.RepositoryUri
+  InventoryServiceRepositoryUri:
+    Value: !GetAtt InventoryServiceRepository.RepositoryUri
+  PaymentServiceRepositoryUri:
+    Value: !GetAtt PaymentServiceRepository.RepositoryUri
+  NotificationServiceRepositoryUri:
+    Value: !GetAtt NotificationServiceRepository.RepositoryUri
