@@ -508,6 +508,14 @@ Metrics include JVM, HTTP request, application, and infrastructure metrics suppo
 
 ---
 
+### Sonar Cloud Integration
+Project's Sonar Cloud Link : https://sonarcloud.io/project/overview?id=prtkcse_enterprise-order-processing-system
+
+Sonar Cloud Dashboard Screenshot
+
+<img width="871" height="472" alt="image" src="https://github.com/user-attachments/assets/f2616a71-c6ec-4178-b68d-93e41c4de3f9" />
+
+
 ## Logging
 
 Each service maintains its own logging configuration and log files.
