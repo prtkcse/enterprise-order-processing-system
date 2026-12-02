@@ -8,6 +8,9 @@ on:
     branches:
       - main
   workflow_dispatch:
+  schedule:
+    # Every Friday at 9:00 PM IST (3:30 PM UTC)
+    - cron: '30 15 * * 5'
 
 jobs:
   sonar:
